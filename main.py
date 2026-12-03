@@ -2,41 +2,50 @@
 依赖： requests
 """
 
-download_path = "~/ACG_Photo_get"
-import os
-import logging
-import requests
-from io import BytesIO
-import time
-from urllib.parse import urlparse
-from concurrent.futures import ThreadPoolExecutor, as_completed
-from threading import Lock
 import argparse
+import contextlib
 import json
+import logging
+import os
 import sys
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from io import BytesIO
+from urllib.parse import urlparse
+
+import requests
+
 import android_store
+
+# 默认下载目录（放到导入之后，避免模块级语句夹在 import 中间）
+download_path = "~/ACG_Photo_get"
 
 # --- 配置参数---
 CONFIG = {
-    "SAVE_DIR": os.path.expanduser(download_path),   # 保存路径
-    "TAGS": [],                                               # 标签列表
-    "TARGET_COUNT": 30,                                       # 最终必须下载到的张数
-    "BATCH_SIZE": 20,                                         # 每次请求的数量（最大 100）
-    "MAX_WORKERS": 5,                                         # 并发下载线程数
-    "R18": False,                                             # True → explicit, False → safe
-    "API_SOURCE": "nekos",                                      # "nekos" or "lolicon"
-    "API_ENDPOINT": {"nekos": "https://api.nekosapi.com/v4/images", "lolicon": "https://api.lolicon.app/setu/v2"},
-    "REQUEST_DELAY": 0.5,                                     # 每批请求间隔（秒）
-    "MAX_LOOP": 50,                                           # 最大尝试轮次
+    "SAVE_DIR": os.path.expanduser(download_path),  # 保存路径
+    "TAGS": [],  # 标签列表
+    "TARGET_COUNT": 30,  # 最终必须下载到的张数
+    "BATCH_SIZE": 20,  # 每次请求的数量（最大 100）
+    "MAX_WORKERS": 5,  # 并发下载线程数
+    "R18": False,  # True → explicit, False → safe
+    "API_SOURCE": "nekos",  # "nekos" or "lolicon"
+    "API_ENDPOINT": {
+        "nekos": "https://api.nekosapi.com/v4/images",
+        "lolicon": "https://api.lolicon.app/setu/v2",
+    },
+    "REQUEST_DELAY": 0.5,  # 每批请求间隔（秒）
+    "MAX_LOOP": 50,  # 最大尝试轮次
 }
 
 # --------------------------------
 
 # ---------- Path resolution ----------
 
+
 def resolve_path(path: str) -> str:
     """Resolve user (~) and ${ENV} in a path string."""
     return os.path.expandvars(os.path.expanduser(path))
+
 
 def _file_handler(path: str) -> logging.FileHandler | None:
     """Best-effort log file handler.
@@ -50,6 +59,7 @@ def _file_handler(path: str) -> logging.FileHandler | None:
         return None
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
     return handler
+
 
 # Apply early resolution and ensure the directory exists.
 # If creation fails (e.g., due to permission issues), fall back to a user‑writable folder.
@@ -70,13 +80,11 @@ def reinit_save_dir():
         os.remove(probe)
     except Exception as e:
         logging.warning(
-            f"Failed to use SAVE_DIR ({CONFIG['SAVE_DIR']}), "
-            f"falling back to {fallback_dir}: {e}"
+            f"Failed to use SAVE_DIR ({CONFIG['SAVE_DIR']}), falling back to {fallback_dir}: {e}"
         )
-        try:
+        # 建不出备用目录也只能继续，后面写文件会报错
+        with contextlib.suppress(Exception):
             os.makedirs(fallback_dir, exist_ok=True)
-        except Exception:
-            pass
         resolved_dir = fallback_dir
 
     CONFIG["SAVE_DIR"] = resolved_dir
@@ -90,6 +98,7 @@ def reinit_save_dir():
     if new_handler is not None:
         logging.getLogger().addHandler(new_handler)
     return resolved_dir
+
 
 reinit_save_dir()
 
@@ -108,9 +117,9 @@ logging.basicConfig(
 )
 
 
-
 # ---------- PID Persistence ----------
 PID_LOG = os.path.join(CONFIG["SAVE_DIR"], ".downloaded_pids.txt")
+
 
 def load_seen_pids() -> set:
     """Load already downloaded PIDs from PID_LOG if it exists."""
@@ -121,6 +130,7 @@ def load_seen_pids() -> set:
             logging.warning(f"Failed to read PID log: {e}")
     return set()
 
+
 def register_pid(pid: str):
     """Append a PID to the persistent log file."""
     try:
@@ -129,10 +139,12 @@ def register_pid(pid: str):
     except Exception as e:
         logging.warning(f"Failed to write PID {pid} to log: {e}")
 
+
 def safe_print(*args, **kwargs):
     # Preserve original behaviour but route through logging
     message = " ".join(str(a) for a in args)
     logging.info(message)
+
 
 # ---------- CLI 参数解析 ----------
 def parse_args():
@@ -141,8 +153,12 @@ def parse_args():
     parser.add_argument("-w", "--workers", type=int, help="并发线程数")
     parser.add_argument("-r", "--r18", action="store_true", help="下载 R18 内容")
     parser.add_argument("-c", "--config", type=str, help="自定义 JSON 配置文件路径")
-    parser.add_argument("-e", "--export-config", type=str, help="导出当前运行时配置到指定 JSON 文件路径")
-    parser.add_argument("--api", choices=["nekos", "lolicon"], help="切换使用的 API 源（默认 nekos）")
+    parser.add_argument(
+        "-e", "--export-config", type=str, help="导出当前运行时配置到指定 JSON 文件路径"
+    )
+    parser.add_argument(
+        "--api", choices=["nekos", "lolicon"], help="切换使用的 API 源（默认 nekos）"
+    )
     return parser.parse_args()
 
 
@@ -150,31 +166,37 @@ def setup_directory():
     try:
         os.makedirs(CONFIG["SAVE_DIR"], exist_ok=True)
         test_file = os.path.join(CONFIG["SAVE_DIR"], ".write_test")
-        with open(test_file, 'w') as f:
-            f.write('test')
+        with open(test_file, "w") as f:
+            f.write("test")
         os.remove(test_file)
         print(f"📁 图片将保存至：{CONFIG['SAVE_DIR']}")
-    except (PermissionError, OSError) as e:
+    except (PermissionError, OSError):
         print(f"❌ 目录不可写：{CONFIG['SAVE_DIR']}，请修改配置")
         raise
 
+
 def get_file_extension(content_type, url):
     ext_map = {
-        'image/jpeg': '.jpg', 'image/png': '.png', 'image/gif': '.gif',
-        'image/webp': '.webp', 'image/bmp': '.bmp',
+        "image/jpeg": ".jpg",
+        "image/png": ".png",
+        "image/gif": ".gif",
+        "image/webp": ".webp",
+        "image/bmp": ".bmp",
     }
     if content_type in ext_map:
         return ext_map[content_type]
     path = urlparse(url).path
-    if '.' in path:
+    if "." in path:
         ext = os.path.splitext(path)[1].lower()
-        if ext in ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp']:
-            return '.jpg' if ext == '.jpeg' else ext
-    return '.jpg'
+        if ext in [".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp"]:
+            return ".jpg" if ext == ".jpeg" else ext
+    return ".jpg"
+
 
 # ===================== NekosAPI 源函数 =====================
 
 _nekos_offset = 0
+
 
 def fetch_from_nekosapi():
     global _nekos_offset
@@ -196,9 +218,11 @@ def fetch_from_nekosapi():
     try:
         retry = 0
         while True:
-            resp = requests.get("https://api.nekosapi.com/v4/images", params=params, headers=headers, timeout=15)
+            resp = requests.get(
+                "https://api.nekosapi.com/v4/images", params=params, headers=headers, timeout=15
+            )
             if resp.status_code == 429:
-                wait = min(2 ** retry, 30)
+                wait = min(2**retry, 30)
                 safe_print(f"⚠️ NekosAPI 触发限流，等待 {wait}s 后重试...")
                 time.sleep(wait)
                 retry += 1
@@ -227,14 +251,13 @@ def fetch_from_nekosapi():
             if not img_url:
                 continue
 
-            formatted.append({
-                "pid": pid,
-                "title": title,
-                "author": author,
-                "urls": {"original": img_url}
-            })
+            formatted.append(
+                {"pid": pid, "title": title, "author": author, "urls": {"original": img_url}}
+            )
 
-        safe_print(f"✅ 从 NekosAPI 获取 {len(formatted)} 张图片 (offset={_nekos_offset - len(formatted)})")
+        safe_print(
+            f"✅ 从 NekosAPI 获取 {len(formatted)} 张图片 (offset={_nekos_offset - len(formatted)})"
+        )
         return formatted
 
     except requests.exceptions.RequestException as e:
@@ -244,12 +267,15 @@ def fetch_from_nekosapi():
         safe_print(f"❌ NekosAPI 数据解析失败：{e}")
         return []
 
+
 def fetch_one_batch():
     if CONFIG.get("API_SOURCE") == "lolicon":
         return fetch_from_loliconapi()
     return fetch_from_nekosapi()
 
+
 # ===================== 单个图片下载 =====================
+
 
 def download_single_image(image_info):
     """下载单张图片并返回状态字符串。
@@ -273,7 +299,7 @@ def download_single_image(image_info):
         while True:
             resp = requests.get(img_url, timeout=20, stream=True)
             if resp.status_code == 429:
-                wait = min(2 ** retry, 30)
+                wait = min(2**retry, 30)
                 safe_print(f"⚠️ 图片请求触发限流，等待 {wait}s 重试...")
                 time.sleep(wait)
                 retry += 1
@@ -281,13 +307,12 @@ def download_single_image(image_info):
             resp.raise_for_status()
             break
 
-        content_type = resp.headers.get('Content-Type', '')
-        if 'image' not in content_type:
+        content_type = resp.headers.get("Content-Type", "")
+        if "image" not in content_type:
             return "error"
         ext = get_file_extension(content_type, img_url)
         filename = f"{pid}_{safe_title}{ext}"
         base_path = os.path.join(CONFIG["SAVE_DIR"], filename)
-
 
         # ---- 下载内容 ----
         img_bytes = BytesIO()
@@ -318,7 +343,9 @@ def download_single_image(image_info):
         safe_print(f"  ⚠️ 下载失败 {pid}: {e}")
         return "error"
 
+
 # ===================== Lolicon API 源函数 =====================
+
 
 def fetch_from_loliconapi():
     """Fetch images from lolicon API.
@@ -353,12 +380,14 @@ def fetch_from_loliconapi():
                 img_url = item.get("urls", {}).get("original")
             if not img_url:
                 continue
-            formatted.append({
-                "pid": pid,
-                "title": title,
-                "author": author,
-                "urls": {"original": img_url},
-            })
+            formatted.append(
+                {
+                    "pid": pid,
+                    "title": title,
+                    "author": author,
+                    "urls": {"original": img_url},
+                }
+            )
         safe_print(f"✅ 从 Lolicon 获取 {len(formatted)} 张图片")
         return formatted
     except requests.exceptions.RequestException as e:
@@ -368,7 +397,9 @@ def fetch_from_loliconapi():
         safe_print(f"❌ Lolicon 数据解析失败：{e}")
         return []
 
+
 # ===================== 单个图片下载（无分辨率检查） =====================
+
 
 def main():
     print("=" * 50)
@@ -388,7 +419,7 @@ def main():
         CONFIG["API_SOURCE"] = args.api
     if args.config:
         try:
-            with open(args.config, "r", encoding="utf-8") as f:
+            with open(args.config, encoding="utf-8") as f:
                 custom = json.load(f)
                 CONFIG.update(custom)
             safe_print(f"⚙️ 已加载自定义配置文件: {args.config}")
@@ -480,6 +511,7 @@ def main():
         print(f"  {k}: {v}")
     print("=" * 50)
     return 0 if success_count >= target else 1
+
 
 if __name__ == "__main__":
     sys.exit(main())

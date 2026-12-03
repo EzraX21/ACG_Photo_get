@@ -1,15 +1,18 @@
 """Flet GUI for ACG_Photo_get (flet 1.x)."""
+
 import asyncio
 import logging
 import os
 import queue
 import sys
+
 import flet as ft
-import main
+
 import android_store
+import main
 
 # 容错：如果 main.CONFIG 不存在
-if not hasattr(main, 'CONFIG'):
+if not hasattr(main, "CONFIG"):
     main.CONFIG = {
         "SAVE_DIR": "",
         "TARGET_COUNT": 30,
@@ -20,11 +23,13 @@ if not hasattr(main, 'CONFIG'):
 
 IS_ANDROID = sys.platform == "android"
 
+
 def default_save_dir():
     """Android 上用公共 Pictures 目录（相册可见），桌面用 home 下的老路径。"""
     if not IS_ANDROID:
         return os.path.expanduser("~/ACG_Photo_get")
     return android_store.default_public_dir()
+
 
 class FletLogHandler(logging.Handler):
     """把日志行放进队列，由 UI 线程上的任务统一刷新。
@@ -32,6 +37,7 @@ class FletLogHandler(logging.Handler):
     flet 1.x 的事件循环只有一个线程，工作线程不能直接改控件，
     所以日志先入队，再由 _pump_logs 在事件循环里更新 Text。
     """
+
     def __init__(self, output: "queue.Queue[str]"):
         super().__init__()
         self.output = output
@@ -43,8 +49,8 @@ class FletLogHandler(logging.Handler):
         except Exception:
             self.handleError(record)
 
-def apply_gui_config(target_tf, workers_tf, r18_dropdown,
-                        api_dropdown, save_tf):
+
+def apply_gui_config(target_tf, workers_tf, r18_dropdown, api_dropdown, save_tf):
     def _int(val, default):
         try:
             return int(val) if val else default
@@ -57,26 +63,31 @@ def apply_gui_config(target_tf, workers_tf, r18_dropdown,
     main.CONFIG["API_SOURCE"] = api_dropdown.value or "nekos"
     main.CONFIG["SAVE_DIR"] = save_tf.value or default_save_dir()
 
+
 def main_gui(page: ft.Page):
     page.title = "ACG Photo GET"
     page.window.width = 720
     page.window.height = 560
 
-    target_tf = ft.TextField(label="目标数量", value=str(main.CONFIG.get("TARGET_COUNT", 30)), width=120)
-    workers_tf = ft.TextField(label="并发线程", value=str(main.CONFIG.get("MAX_WORKERS", 5)), width=120)
+    target_tf = ft.TextField(
+        label="目标数量", value=str(main.CONFIG.get("TARGET_COUNT", 30)), width=120
+    )
+    workers_tf = ft.TextField(
+        label="并发线程", value=str(main.CONFIG.get("MAX_WORKERS", 5)), width=120
+    )
 
     r18_dropdown = ft.Dropdown(
         label="R18",
         options=[ft.DropdownOption("True"), ft.DropdownOption("False")],
         value=str(main.CONFIG.get("R18", False)),
-        width=120
+        width=120,
     )
 
     api_dropdown = ft.Dropdown(
         label="API 源",
         options=[ft.DropdownOption("nekos"), ft.DropdownOption("lolicon")],
         value=main.CONFIG.get("API_SOURCE", "nekos"),
-        width=150
+        width=150,
     )
 
     save_tf = ft.TextField(
@@ -108,14 +119,11 @@ def main_gui(page: ft.Page):
             save_tf.value = default_save_dir()
 
     folder_btn = ft.IconButton(
-        icon=ft.Icons.FOLDER,
-        tooltip="选择保存文件夹",
-        on_click=_on_save_path
+        icon=ft.Icons.FOLDER, tooltip="选择保存文件夹", on_click=_on_save_path
     )
 
-
     log_text = ft.Text(value="等待开始...", selectable=True, expand=True, size=12)
-    log_queue: "queue.Queue[str]" = queue.Queue()
+    log_queue: queue.Queue[str] = queue.Queue()
 
     logger = logging.getLogger()
     for h in list(logger.handlers):
@@ -171,7 +179,11 @@ def main_gui(page: ft.Page):
                 save_tf.update()
 
         apply_gui_config(
-            target_tf, workers_tf, r18_dropdown, api_dropdown, save_tf,
+            target_tf,
+            workers_tf,
+            r18_dropdown,
+            api_dropdown,
+            save_tf,
         )
 
         # main.py 在导入时就把 SAVE_DIR 解析并建好目录了，用户在界面上
@@ -196,11 +208,7 @@ def main_gui(page: ft.Page):
         else:
             logger.warning("⚠️ 未完成")
 
-    start_btn = ft.FilledButton(
-        content="开始下载",
-        icon=ft.Icons.DOWNLOAD,
-        on_click=_start
-    )
+    start_btn = ft.FilledButton(content="开始下载", icon=ft.Icons.DOWNLOAD, on_click=_start)
 
     # Android 上需要存储权限才能写进相册，提前说清楚，
     # 免得用户点开始才发现弹了个框
@@ -242,7 +250,7 @@ def main_gui(page: ft.Page):
             padding=10,
             bgcolor=ft.Colors.GREY_200,
             border_radius=5,
-            border=ft.Border.all(1, ft.Colors.GREY_400)
+            border=ft.Border.all(1, ft.Colors.GREY_400),
         ),
         ft.Row([start_btn], alignment=ft.MainAxisAlignment.CENTER),
     )
