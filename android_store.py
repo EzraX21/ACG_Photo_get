@@ -11,6 +11,8 @@ Android 上有两件额外的事：
 非 Android 平台下本文件所有函数都退化为安全的空操作，
 让 gui.py / main.py 可以无条件 import。
 """
+
+import contextlib
 import os
 import sys
 
@@ -79,6 +81,7 @@ async def has_permission():
         return True
     try:
         import flet_permission_handler as fph
+
         svc = fph.PermissionHandler()
         status = await svc.get_status(fph.Permission.MANAGE_EXTERNAL_STORAGE)
         return status == fph.PermissionStatus.GRANTED
@@ -92,6 +95,7 @@ def media_scanner():
         return None
     try:
         from jnius import autoclass
+
         return autoclass("android.media.MediaScannerConnection")
     except Exception:
         return None
@@ -108,15 +112,13 @@ def notify_media_scan(paths):
     scanner = media_scanner()
     if scanner is None:
         return
-    try:
+    # 扫描是锦上添花，失败无所谓，文件已经写进去了
+    with contextlib.suppress(Exception):
         scanner.scanFile(
             str(paths[0]),
             None,
             None,
         )
-    except Exception:
-        # 扫描是锦上添花，失败无所谓，文件已经写进去了
-        pass
 
 
 def scan_many(paths):

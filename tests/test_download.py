@@ -1,19 +1,21 @@
 import os
-import tempfile
-from io import BytesIO
-from unittest.mock import MagicMock, patch
-
 import sys
-sys.path.append(os.path.abspath('.'))
+from io import BytesIO
+from unittest.mock import MagicMock
+
+sys.path.append(os.path.abspath("."))
 import main
+
 
 def create_png_bytes():
     # Generate a tiny PNG (1x1 pixel)
     from PIL import Image
-    img = Image.new('RGB', (1, 1), color='red')
+
+    img = Image.new("RGB", (1, 1), color="red")
     buf = BytesIO()
-    img.save(buf, format='PNG')
+    img.save(buf, format="PNG")
     return buf.getvalue()
+
 
 def test_download_single_image_success(tmp_path, monkeypatch):
     # Set a temporary save directory
@@ -44,4 +46,4 @@ def test_download_single_image_success(tmp_path, monkeypatch):
     assert status == "success"
     # Verify file exists
     files = os.listdir(str(tmp_path))
-    assert any(f.startswith("test123_TestImage") and f.endswith('.png') for f in files)
+    assert any(f.startswith("test123_TestImage") and f.endswith(".png") for f in files)

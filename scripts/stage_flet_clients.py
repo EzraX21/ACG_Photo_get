@@ -22,8 +22,6 @@ Linux 还有个额外麻烦：归档名里带发行版，而运行时的
 from __future__ import annotations
 
 import argparse
-import os
-import subprocess
 import sys
 import urllib.request
 from pathlib import Path

@@ -1,12 +1,12 @@
-import builtins
-import json
-import types
-from unittest.mock import patch, MagicMock
+import os
 
 # Import the module under test
-import sys, os
-sys.path.append(os.path.abspath('.'))
+import sys
+from unittest.mock import MagicMock
+
+sys.path.append(os.path.abspath("."))
 import main
+
 
 def test_fetch_success(monkeypatch):
     # Mock response JSON
@@ -16,7 +16,7 @@ def test_fetch_success(monkeypatch):
                 "id": "123",
                 "title": "Test Image",
                 "artist": {"name": "Artist"},
-                "url": "http://example.com/image.jpg"
+                "url": "http://example.com/image.jpg",
             }
         ]
     }
